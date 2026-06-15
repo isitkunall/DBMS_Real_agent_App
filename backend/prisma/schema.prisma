@@ -1,0 +1,572 @@
+// schema.prisma
+// Permanent Source of Truth for the StaySphere Database Schema
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ==========================================
+// Enums
+// ==========================================
+
+enum Role {
+  student
+  agent
+  admin
+}
+
+enum PropertyStatus {
+  available
+  booked
+  maintenance
+}
+
+enum PropertyType {
+  apartment
+  house
+  villa
+  commercial
+}
+
+enum BookingStatus {
+  pending
+  confirmed
+  cancelled
+  completed
+}
+
+enum TransferStatus {
+  open
+  matched
+  completed
+  cancelled
+}
+
+enum TransferRequestStatus {
+  pending
+  accepted
+  rejected
+}
+
+enum TransferApprovalStatus {
+  approved
+  rejected
+}
+
+enum ComplaintStatus {
+  pending
+  in_progress
+  resolved
+}
+
+enum MaintenanceStatus {
+  pending
+  scheduled
+  in_progress
+  completed
+}
+
+enum VisitStatus {
+  scheduled
+  completed
+  cancelled
+}
+
+enum MarketplaceCategory {
+  books
+  furniture
+  electronics
+  clothing
+  other
+}
+
+enum MarketplaceItemStatus {
+  available
+  sold
+}
+
+enum BuddyStatus {
+  pending
+  connected
+  disconnected
+}
+
+// ==========================================
+// Models
+// ==========================================
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(255)
+  email     String   @unique @db.VarChar(255)
+  password  String   @db.VarChar(255)
+  role      Role     @default(student)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  agentProfile          Agent?
+  studentProfile        StudentProfile?
+  bookings              Booking[]
+  reviews               Review[]
+  transferRequests      TransferRequest[]
+  transferApprovals     TransferApproval[] @relation("ApprovedBy")
+  complaints            Complaint[]
+  maintenanceRequests   MaintenanceRequest[]
+  visitSchedules        VisitSchedule[]
+  createdGroups         RoommateGroup[]    @relation("CreatedBy")
+  groupMemberships      RoommateGroupMember[]
+  paidExpenses          SharedExpense[]    @relation("PaidBy")
+  expenseSplits         ExpenseSplit[]
+  marketplaceItems      MarketplaceItem[]
+  sentBuddyRequests     StudentBuddy[]     @relation("Sender")
+  receivedBuddyRequests StudentBuddy[]     @relation("Receiver")
+  timelineEvents        HousingTimelineEvent[]
+  savedComparisons      SavedComparison[]
+  watchlists            Watchlist[]
+  notifications         Notification[]
+  auditLogs             AuditLog[]
+
+  @@map("users")
+}
+
+model Agent {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique @map("user_id")
+  bio       String?  @db.Text
+  rating    Decimal  @default(0.00) @db.Decimal(3, 2)
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  properties Property[]
+
+  @@map("agents")
+}
+
+model StudentProfile {
+  id                   Int      @id @default(autoincrement())
+  userId               Int      @unique @map("user_id")
+  age                  Int
+  gender               String   @db.VarChar(50)
+  budgetMin            Decimal  @map("budget_min") @db.Decimal(10, 2)
+  budgetMax            Decimal  @map("budget_max") @db.Decimal(10, 2)
+  cleanHabit           Int      @map("clean_habit")
+  sleepSchedule        String   @map("sleep_schedule") @db.VarChar(50)
+  sleepLightSensitive  Boolean  @default(false) @map("sleep_light_sensitive")
+  guestFrequency       String   @map("guest_frequency") @db.VarChar(50)
+  smoking              Boolean  @default(false)
+  drinking             Boolean  @default(false)
+  foodPreference       String   @map("food_preference") @db.VarChar(50)
+  bio                  String?  @db.Text
+  programOfStudy       String   @map("program_of_study") @db.VarChar(255)
+  university           String   @db.VarChar(255)
+
+  // Relations
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_profiles")
+}
+
+model Property {
+  id                 Int              @id @default(autoincrement())
+  agentId            Int              @map("agent_id")
+  title              String           @db.VarChar(255)
+  description        String?          @db.Text
+  address            String           @db.VarChar(255)
+  city               String           @db.VarChar(100)
+  price              Decimal          @db.Decimal(10, 2)
+  type               PropertyType
+  status             PropertyStatus   @default(available)
+  verificationStatus String           @default("pending") @map("verification_status") @db.VarChar(50)
+  trustScore         Decimal          @default(5.00) @map("trust_score") @db.Decimal(3, 2)
+  latitude           Decimal?         @db.Decimal(9, 6)
+  longitude          Decimal?         @db.Decimal(9, 6)
+  createdAt          DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  agent              Agent            @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  amenities          PropertyAmenity[]
+  bookings           Booking[]
+  complaints         Complaint[]
+  maintenanceRequests MaintenanceRequest[]
+  visitSchedules     VisitSchedule[]
+  savedComparisonItems SavedComparisonItem[]
+  watchlists         Watchlist[]
+
+  @@index([city])
+  @@index([status])
+  @@index([verificationStatus])
+  @@map("properties")
+}
+
+model PropertyAmenity {
+  propertyId Int      @map("property_id")
+  amenity    String   @db.VarChar(100)
+
+  // Relations
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenity])
+  @@map("property_amenities")
+}
+
+model Booking {
+  id         Int           @id @default(autoincrement())
+  userId     Int           @map("user_id")
+  propertyId Int           @map("property_id")
+  startDate  DateTime      @map("start_date") @db.Date
+  endDate    DateTime      @map("end_date") @db.Date
+  status     BookingStatus @default(pending)
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property            Property             @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  payment             Payment?
+  review              Review?
+  roomTransfers       RoomTransfer[]
+  maintenanceRequests MaintenanceRequest[]
+  timelineEvents      HousingTimelineEvent[]
+
+  @@index([userId])
+  @@index([propertyId])
+  @@index([status])
+  @@map("bookings")
+}
+
+model Payment {
+  id        Int      @id @default(autoincrement())
+  bookingId Int      @unique @map("booking_id")
+  amount    Decimal  @db.Decimal(10, 2)
+  method    String   @db.VarChar(50)
+  paidAt    DateTime @default(now()) @map("paid_at")
+
+  // Relations
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+model Review {
+  id                Int      @id @default(autoincrement())
+  bookingId         Int      @unique @map("booking_id")
+  userId            Int      @map("user_id")
+  ratingFood        Int      @map("rating_food")
+  ratingWifi        Int      @map("rating_wifi")
+  ratingSafety      Int      @map("rating_safety")
+  ratingStudyEnv    Int      @map("rating_study_env")
+  ratingWater       Int      @map("rating_water")
+  ratingCleanliness Int      @map("rating_cleanliness")
+  comment           String?  @db.Text
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  // Relations
+  booking           Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("reviews")
+}
+
+model RoommateGroup {
+  id        Int      @id @default(autoincrement())
+  name      String   @db.VarChar(255)
+  createdBy Int      @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  creator   User     @relation("CreatedBy", fields: [createdBy], references: [id], onDelete: Cascade)
+  members   RoommateGroupMember[]
+  expenses  SharedExpense[]
+
+  @@map("roommate_groups")
+}
+
+model RoommateGroupMember {
+  groupId  Int           @map("group_id")
+  userId   Int           @map("user_id")
+
+  // Relations
+  group    RoommateGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
+  @@map("roommate_group_members")
+}
+
+model SharedExpense {
+  id          Int            @id @default(autoincrement())
+  groupId     Int            @map("group_id")
+  title       String         @db.VarChar(255)
+  totalAmount Decimal        @map("total_amount") @db.Decimal(10, 2)
+  paidById    Int            @map("paid_by_id")
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  // Relations
+  group       RoommateGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidBy      User           @relation("PaidBy", fields: [paidById], references: [id], onDelete: Cascade)
+  splits      ExpenseSplit[]
+
+  @@index([groupId])
+  @@map("shared_expenses")
+}
+
+model ExpenseSplit {
+  id          Int           @id @default(autoincrement())
+  expenseId   Int           @map("expense_id")
+  userId      Int           @map("user_id")
+  shareAmount Decimal       @map("share_amount") @db.Decimal(10, 2)
+  isPaid      Boolean       @default(false) @map("is_paid")
+  paidAt      DateTime?     @map("paid_at")
+
+  // Relations
+  expense     SharedExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId])
+  @@index([userId])
+  @@map("expense_splits")
+}
+
+model RoomTransfer {
+  id        Int            @id @default(autoincrement())
+  bookingId Int            @map("booking_id")
+  reason    String?        @db.Text
+  status    TransferStatus @default(open)
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  // Relations
+  booking          Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  transferRequests TransferRequest[]
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("room_transfers")
+}
+
+model TransferRequest {
+  id          Int                   @id @default(autoincrement())
+  transferId  Int                   @map("transfer_id")
+  requesterId Int                   @map("requester_id")
+  status      TransferRequestStatus @default(pending)
+  createdAt   DateTime              @default(now()) @map("created_at")
+
+  // Relations
+  transfer    RoomTransfer          @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  requester   User                  @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+  approvals   TransferApproval?
+
+  @@index([transferId])
+  @@index([requesterId])
+  @@index([status])
+  @@map("transfer_requests")
+}
+
+model TransferApproval {
+  id         Int                    @id @default(autoincrement())
+  requestId  Int                    @unique @map("request_id")
+  approvedBy Int                    @map("approved_by")
+  status     TransferApprovalStatus @default(approved)
+  createdAt  DateTime               @default(now()) @map("created_at")
+
+  // Relations
+  request    TransferRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  approver   User                   @relation("ApprovedBy", fields: [approvedBy], references: [id], onDelete: Cascade)
+
+  @@map("transfer_approvals")
+}
+
+model Complaint {
+  id          Int             @id @default(autoincrement())
+  userId      Int             @map("user_id")
+  propertyId  Int             @map("property_id")
+  category    String          @db.VarChar(100)
+  description String          @db.Text
+  status      ComplaintStatus @default(pending)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  resolvedAt  DateTime?       @map("resolved_at")
+
+  // Relations
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property    Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([propertyId])
+  @@index([status])
+  @@map("complaints")
+}
+
+model MaintenanceRequest {
+  id          Int               @id @default(autoincrement())
+  userId      Int               @map("user_id")
+  bookingId   Int               @map("booking_id")
+  propertyId  Int               @map("property_id")
+  issueType   String            @map("issue_type") @db.VarChar(100)
+  description String            @db.Text
+  status      MaintenanceStatus @default(pending)
+  visitDate   DateTime?         @map("visit_date")
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  // Relations
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking     Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  property    Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([propertyId])
+  @@index([status])
+  @@map("maintenance_requests")
+}
+
+model VisitSchedule {
+  id         Int         @id @default(autoincrement())
+  userId     Int         @map("user_id")
+  propertyId Int         @map("property_id")
+  visitDate  DateTime    @map("visit_date") @db.Date
+  visitTime  String      @map("visit_time") @db.VarChar(50)
+  status     VisitStatus @default(scheduled)
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property   Property    @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([propertyId])
+  @@index([status])
+  @@map("visit_schedules")
+}
+
+model MarketplaceItem {
+  id          Int                   @id @default(autoincrement())
+  sellerId    Int                   @map("seller_id")
+  title       String                @db.VarChar(255)
+  description String                @db.Text
+  price       Decimal               @db.Decimal(10, 2)
+  category    MarketplaceCategory
+  status      MarketplaceItemStatus @default(available)
+  imageUrl    String?               @map("image_url") @db.VarChar(255)
+  createdAt   DateTime              @default(now()) @map("created_at")
+
+  // Relations
+  seller      User                  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([sellerId])
+  @@index([category])
+  @@index([status])
+  @@map("marketplace_items")
+}
+
+model StudentBuddy {
+  id         Int         @id @default(autoincrement())
+  senderId   Int         @map("sender_id")
+  receiverId Int         @map("receiver_id")
+  status     BuddyStatus @default(pending)
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  sender     User        @relation("Sender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User        @relation("Receiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([status])
+  @@map("student_buddies")
+}
+
+model HousingTimelineEvent {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  bookingId   Int?     @map("booking_id")
+  title       String   @db.VarChar(255)
+  description String   @db.Text
+  eventType   String   @map("event_type") @db.VarChar(50)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking     Booking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([bookingId])
+  @@map("housing_timeline_events")
+}
+
+model SavedComparison {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  name      String   @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     SavedComparisonItem[]
+
+  @@index([userId])
+  @@map("saved_comparisons")
+}
+
+model SavedComparisonItem {
+  comparisonId Int @map("comparison_id")
+  propertyId   Int @map("property_id")
+
+  // Relations
+  comparison   SavedComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+  property     Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([comparisonId, propertyId])
+  @@map("saved_comparison_items")
+}
+
+model Watchlist {
+  userId     Int      @map("user_id")
+  propertyId Int      @map("property_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, propertyId])
+  @@index([userId])
+  @@index([propertyId])
+  @@map("watchlists")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  title     String   @db.VarChar(255)
+  message   String   @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  link      String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  action    String   @db.VarChar(100)
+  details   String   @db.Text
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
